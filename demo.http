@@ -1,0 +1,132 @@
+# 演示用接口：在 PyCharm 中逐条点击左侧绿色三角，不要 Run All。
+# 将下方 email/password 改成已有账号；管理员密码见本机 .env 的 DEFAULT_ADMIN_PASSWORD。
+# 如果管理员曾改过密码，应使用改后的密码。此文件不保存真实凭据。
+@baseUrl = http://127.0.0.1:8000
+@email = admin@ainame.com
+@password = REPLACE_WITH_YOUR_PASSWORD
+
+### 1. 后端连通性检查
+GET {{baseUrl}}/
+Accept: application/json
+
+### 2. 登录：响应中的 token 自动保存为后续请求的 Bearer token
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+> {%
+    client.test("登录成功并返回 token", function () {
+        client.assert(response.status === 200, "请检查账号密码或后端日志");
+        client.assert(!!response.body.token, "响应中缺少 token");
+    });
+    if (response.status === 200 && response.body.token) {
+        client.global.set("demo_token", response.body.token);
+    }
+%}
+
+### 3. 查看套餐目录
+GET {{baseUrl}}/platform/plans
+Accept: application/json
+
+### 4. 查看余额、免费次数及套餐权益
+GET {{baseUrl}}/platform/dashboard
+Authorization: Bearer {{demo_token}}
+
+### 5. 人名生成（消耗起名次数；需要 DeepSeek API 可用）
+POST {{baseUrl}}/names/generate
+Authorization: Bearer {{demo_token}}
+Content-Type: application/json
+
+{
+  "category": "人名",
+  "surname": "张",
+  "length": "两个字",
+  "gender": "男",
+  "other": "希望名字大气、朗朗上口，有古典文化寓意",
+  "exclude": []
+}
+
+> {%
+    if (response.status === 200 && response.body.thread_id) {
+        client.global.set("demo_thread_id", response.body.thread_id);
+    }
+%}
+
+### 6. 根据上一步结果反馈重生成（同样消耗次数）
+POST {{baseUrl}}/names/feedback
+Authorization: Bearer {{demo_token}}
+Content-Type: application/json
+
+{
+  "thread_id": "{{demo_thread_id}}",
+  "category": "人名",
+  "feedback": "希望名字更简洁，尽量避免生僻字"
+}
+
+### 7. 企业名生成（还需要 Ollama 知识库检索和域名查询服务）
+POST {{baseUrl}}/names/generate
+Authorization: Bearer {{demo_token}}
+Content-Type: application/json
+
+{
+  "category": "企业名",
+  "surname": "",
+  "length": "五个字以内",
+  "gender": "不限",
+  "other": "一家做环保新材料的初创公司",
+  "exclude": []
+}
+
+### 8. 邀请码
+GET {{baseUrl}}/platform/invite-code
+Authorization: Bearer {{demo_token}}
+
+### 9. 可选：测试模式购买基础套餐（会写入订单与权益，按需运行）
+# 先检查 dashboard 返回 test_mode 为 true。
+POST {{baseUrl}}/platform/packages/purchase
+Authorization: Bearer {{demo_token}}
+Content-Type: application/json
+
+{
+  "plan_code": "basic_once"
+}
+
+### 10. 可选：上传知识库（需要 RabbitMQ 和运行中的 rag_worker）
+POST {{baseUrl}}/knowledge/upload
+Authorization: Bearer {{demo_token}}
+Content-Type: multipart/form-data; boundary=DemoBoundary
+
+--DemoBoundary
+Content-Disposition: form-data; name="file"; filename="company_rules.txt"
+Content-Type: text/plain; charset=utf-8
+
+< ./company_rules.txt
+--DemoBoundary--
+
+> {%
+    if (response.status === 200 && response.body.task_id) {
+        client.global.set("demo_task_id", response.body.task_id);
+    }
+%}
+
+### 11. 可选：查询上传任务，等待 status 为 completed 再检索
+GET {{baseUrl}}/knowledge/tasks/{{demo_task_id}}
+Authorization: Bearer {{demo_token}}
+
+### 12. 可选：知识库检索（需要 Ollama nomic-embed-text）
+POST {{baseUrl}}/knowledge/search
+Authorization: Bearer {{demo_token}}
+Content-Type: application/json
+
+{
+  "query": "公司命名规则",
+  "k": 2
+}
+
+### 13. 管理员演示：用户列表（必须使用管理员登录）
+GET {{baseUrl}}/admin/users?page=1&size=20
+Authorization: Bearer {{demo_token}}
